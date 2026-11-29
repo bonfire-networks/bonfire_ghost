@@ -2,25 +2,11 @@ defmodule Bonfire.Ghost.Sync.Members do
   @moduledoc """
   Syncs Ghost members into Bonfire accounts + users + circle memberships.
 
-  Called from `Bonfire.Ghost.Workers.MemberWebhookWorker` with a verified
-  Ghost member payload. The Ghost ID is the primary join key (persisted per
-  person via `Bonfire.Ghost.Identities` — staff and member IDs on one row),
-  with email as the fallback for identities provisioned before the link
-  existed. An email change in Ghost therefore updates the existing account
-  instead of forking a duplicate — and an email changed on the Bonfire side is
-  respected (the link is ID-based, and sync only follows Ghost's email while
-  the local one still tracks it).
+  Called from `Bonfire.Ghost.Workers.MemberWebhookWorker` with a verified Ghost member payload. The Ghost ID is the primary join key (persisted per person via `Bonfire.Ghost.Identities` — staff and member IDs on one row), with email as the fallback for identities provisioned before the link existed. An email change in Ghost therefore updates the existing account instead of forking a duplicate — and an email changed on the  Bonfire side is respected (the link is ID-based, and sync only follows Ghost's email while the local one still tracks it).
 
-  - `provision_from_ghost_member/1` — idempotent upsert. Creates the Account
-    (credential-less: the member signs in by magic link) and the User (handle
-    derived from the email local part, `_2`..`_9` suffix on collision) if
-    missing, then reconciles their `ghost_tier:*` circle memberships.
-  - `reconcile_circles/2` — diffs the user's current `ghost_tier:*` circles
-    against the tiers in the Ghost payload. Tiers that haven't been synced
-    yet (no local `ghost_tier:<slug>` circle) are silently skipped — the next
-    `Bonfire.Ghost.Sync.Tiers.sync_all/1` run picks them up.
-  - `remove_member/1` — called on `member.deleted`; removes the user from
-    all `ghost_tier:*` circles. The Bonfire account/user is NOT deleted.
+  - `provision_from_ghost_member/1` — idempotent upsert. Creates the Account (credential-less: the member signs in by magic link) and the User (handle derived from the email local part, `_2`..`_9` suffix on collision) if missing, then reconciles their `ghost_tier:*` circle memberships.
+  - `reconcile_circles/2` — diffs the user's current `ghost_tier:*` circles against the tiers in the Ghost payload. Tiers that haven't been synced yet (no local `ghost_tier:<slug>` circle) are silently skipped — the next `Bonfire.Ghost.Sync.Tiers.sync_all/1` run picks them up.
+  - `remove_member/1` — called on `member.deleted`; removes the user from all `ghost_tier:*` circles. The Bonfire account/user is NOT deleted.
   """
 
   import Untangle
@@ -28,8 +14,7 @@ defmodule Bonfire.Ghost.Sync.Members do
   use Bonfire.Common.E
   use Bonfire.Common.Settings
 
-  alias Bonfire.Boundaries.Circles
-  alias Bonfire.Boundaries.Scaffold.Instance, as: InstanceScaffold
+  alias Bonfire.Boundaries.ManagedCircles
   alias Bonfire.Common.Cache
   alias Bonfire.Me.Accounts
   alias Bonfire.Me.Users
@@ -162,26 +147,15 @@ defmodule Bonfire.Ghost.Sync.Members do
   Provisions a local identity from a Ghost member payload.
 
   By default (regular members) this creates the **Account only** (email +
-  passwordless credential) and does NOT derive a `@username` from the member's
-  Stripe/Ghost real name — the member picks their own handle via Bonfire's own
-  `/create-user` step (with the usual consent acknowledgements), and their
-  `ghost_tier:*` circles are attached at that point (see the after-signup hook).
+  passwordless credential) and does NOT derive a `@username` from the member's Stripe/Ghost real name, the member picks their own handle via Bonfire's own `/create-user` step (with the usual consent acknowledgements), and their `ghost_tier:*` circles are attached at that point (see the after-signup hook).
   Returns `{:ok, account}`.
 
-  Pass `create_user: true` (used only by the article-AUTHOR path,
-  `Bonfire.Ghost.EmbedHelper`) to eagerly create the Account **and** User (with
-  a derived username + profile) and reconcile circles immediately, returning
-  `{:ok, user}` — an author needs a full identity to be attributed as a poster.
+  Pass `create_user: true` (used only by the article-AUTHOR path, `Bonfire.Ghost.EmbedHelper`) to eagerly create the Account **and** User (with a derived username + profile) and reconcile circles immediately, returning `{:ok, user}` — an author needs a full identity to be attributed as a poster.
 
-  If the account already has user(s) (e.g. a member re-logging in after creating
-  their profile, or a webhook for an existing member), their tier circles are
-  reconciled even on the account-only path.
+  If the account already has user(s) (e.g. a member re-logging in after creating their profile, or a webhook for an existing member), their tier circles are reconciled even on the account-only path.
 
   Members who do not hold one of the tiers required by
-  `Bonfire.Ghost.TierGate` are refused with `{:skip, :tier_not_allowed}`: no
-  account is created, and an existing one loses its `ghost_tier:*` circles but is
-  kept. Staff bypass the gate (see `provision_from_ghost_staff/2`); pass
-  `skip_tier_gate: true` to bypass it deliberately.
+  `Bonfire.Ghost.TierGate` are refused with `{:skip, :tier_not_allowed}`: no account is created, and an existing one loses its `ghost_tier:*` circles but is kept. Staff bypass the gate (see `provision_from_ghost_staff/2`); pass `skip_tier_gate: true` to bypass it deliberately.
   """
   @spec provision_from_ghost_member(map(), keyword()) ::
           {:ok, Bonfire.Data.Identity.User.t() | Bonfire.Data.Identity.Account.t()}
@@ -218,10 +192,7 @@ defmodule Bonfire.Ghost.Sync.Members do
   @doc """
   `after_signup_hooks` callback — runs when ANY user finishes creating their profile.
 
-  For a Ghost-provisioned account (one that went through the account-only login flow,
-  marked by the stashed `[:bonfire_ghost, :member]` setting), fetches the member's
-  current tiers live from Ghost and attaches the matching `ghost_tier:*` circles to the
-  freshly-created user. No-op (and no Ghost API call) for non-Ghost accounts.
+  For a Ghost-provisioned account (one that went through the account-only login flow, marked by the stashed `[:bonfire_ghost, :member]` setting), fetches the member's current tiers live from Ghost and attaches the matching `ghost_tier:*` circles to the freshly-created user. No-op (and no Ghost API call) for non-Ghost accounts.
   """
   def reconcile_on_signup(user) do
     user = Bonfire.Common.Repo.maybe_preload(user, accounted: [account: :settings])
@@ -504,7 +475,7 @@ defmodule Bonfire.Ghost.Sync.Members do
         # remove the tier circles from ALL of the account's profiles (mirrors the add side)
         removed =
           Enum.reduce(users, 0, fn user, acc ->
-            {:ok, n} = do_remove(user, Enum.map(current_ghost_circles(user), & &1.id))
+            {:ok, n} = ManagedCircles.revoke_all(user, @circle_prefix)
             acc + n
           end)
 
@@ -550,16 +521,9 @@ defmodule Bonfire.Ghost.Sync.Members do
   def reconcile_circles(user, ghost_member, opts \\ [])
 
   def reconcile_circles(user, %{"tiers" => tiers}, opts) when is_list(tiers) do
-    target_ids = target_circle_ids(tiers, opts[:circle_map])
-    current_ids = MapSet.new(current_ghost_circles(user), & &1.id)
-
-    to_add = MapSet.difference(target_ids, current_ids) |> MapSet.to_list()
-    to_remove = MapSet.difference(current_ids, target_ids) |> MapSet.to_list()
-
-    with {:ok, added} <- do_add(user, to_add),
-         {:ok, removed} <- do_remove(user, to_remove) do
-      {:ok, %{added: added, removed: removed}}
-    end
+    ManagedCircles.reconcile(user, @circle_prefix, tier_slugs(tiers),
+      circle_map: opts[:circle_map]
+    )
   end
 
   # No `"tiers"` key means this isn't a complete member payload (a Ghost *staff* user has no
@@ -1084,78 +1048,15 @@ defmodule Bonfire.Ghost.Sync.Members do
 
   # Resolves the run-invariant `ghost_tier:<slug>` circles in one batch query,
   # so the backfill doesn't repeat the lookup per member.
-  defp tier_circle_map(tiers) when is_list(tiers) do
-    tiers
-    |> Enum.flat_map(fn
-      %{"slug" => slug} when is_binary(slug) -> [@circle_prefix <> slug]
-      _ -> []
-    end)
-    |> Circles.list_by_names(InstanceScaffold.admin_circle())
-    |> Enum.flat_map(fn
-      %{id: id, named: %{name: @circle_prefix <> slug}} -> [{slug, id}]
-      _ -> []
-    end)
-    |> Map.new()
-  end
+  defp tier_circle_map(tiers) when is_list(tiers),
+    do: ManagedCircles.circle_map(@circle_prefix, tier_slugs(tiers))
 
   defp tier_circle_map(_), do: nil
 
-  defp target_circle_ids(tiers, circle_map) when is_map(circle_map) do
-    tiers
-    |> Enum.flat_map(fn
-      %{"slug" => slug} when is_binary(slug) ->
-        case Map.fetch(circle_map, slug) do
-          {:ok, id} -> [id]
-          :error -> []
-        end
-
-      _ ->
-        []
+  defp tier_slugs(tiers) do
+    Enum.flat_map(tiers, fn
+      %{"slug" => slug} when is_binary(slug) -> [slug]
+      _ -> []
     end)
-    |> MapSet.new()
-  end
-
-  defp target_circle_ids(tiers, _circle_map) do
-    caretaker = InstanceScaffold.admin_circle()
-
-    tiers
-    |> Enum.flat_map(fn
-      %{"slug" => slug} when is_binary(slug) ->
-        case Circles.get_by_name(@circle_prefix <> slug, caretaker) do
-          {:ok, circle} -> [circle.id]
-          _ -> []
-        end
-
-      _ ->
-        []
-    end)
-    |> MapSet.new()
-  end
-
-  defp current_ghost_circles(user) do
-    InstanceScaffold.admin_circle()
-    |> Circles.circles_containing_subject(user)
-    |> Enum.filter(&ghost_tier_circle?/1)
-  end
-
-  defp ghost_tier_circle?(%{named: %{name: name}}) when is_binary(name),
-    do: String.starts_with?(name, @circle_prefix)
-
-  defp ghost_tier_circle?(_), do: false
-
-  defp do_add(_user, []), do: {:ok, 0}
-
-  defp do_add(user, circle_ids) do
-    _ = Circles.add_to_circles(user, circle_ids, skip_boundary_check: true)
-    {:ok, length(circle_ids)}
-  end
-
-  defp do_remove(_user, []), do: {:ok, 0}
-
-  defp do_remove(user, circle_ids) do
-    case Circles.remove_from_circles(user, circle_ids, skip_boundary_check: true) do
-      {count, _} -> {:ok, count}
-      _ -> {:ok, length(circle_ids)}
-    end
   end
 end
