@@ -85,7 +85,7 @@ defmodule Bonfire.Ghost.API do
       {:ok, %Req.Response{status: 200, body: body}} ->
         {:ok, body}
 
-      {:ok, %Req.Response{status: 404, body: body}} ->
+      {:ok, %Req.Response{status: 404, body: _body}} ->
         {:error, :not_found}
 
       {:ok, %Req.Response{status: status, body: body}} ->

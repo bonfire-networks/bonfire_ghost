@@ -55,6 +55,17 @@ defmodule Bonfire.Ghost.EmbedHelperTest do
       assert again.id == post.id
     end
 
+    # the test above is the control: with the extension the same article is found again
+    test "refuses to import without the ActivityPub extension, which finds an article imported before, rather than making a duplicate" do
+      # before the first lookup, which `maybe_module` caches for the process
+      Process.put(
+        [:bonfire_federate_activitypub, Bonfire.Federate.ActivityPub.Peered, :modularity],
+        :disabled
+      )
+
+      assert {:error, _} = EmbedHelper.import_article(article())
+    end
+
     # the post's media, by where each one is
     defp media_paths(post) do
       {:ok, post} = Bonfire.Common.Needles.get(post.id, skip_boundary_check: true)

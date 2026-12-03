@@ -406,7 +406,8 @@ defmodule Bonfire.Ghost.TopicRoutingRepair do
   end
 
   defp load_imported_post(canonical_uri, expected_id \\ nil) do
-    with {:ok, %{id: article_id}} <- Peered.get_by_uri(canonical_uri),
+    with peered when not is_nil(peered) <- Bonfire.Common.Extend.maybe_module(Peered),
+         {:ok, %{id: article_id}} <- peered.get_by_uri(canonical_uri),
          true <- is_nil(expected_id) or article_id == expected_id,
          {:ok, post} <- Needles.get(article_id, skip_boundary_check: true) do
       {:ok, post}

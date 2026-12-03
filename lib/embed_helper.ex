@@ -3,9 +3,7 @@ defmodule Bonfire.Ghost.EmbedHelper do
   use Bonfire.Common.Config
   use Bonfire.Common.E
   alias Bonfire.Common.Enums
-  alias Bonfire.Common.Settings
   alias Bonfire.Classify.Routing
-  require Bonfire.Common.Settings
   import Bonfire.Common.Utils
   import Untangle
   alias Bonfire.Ghost
@@ -57,7 +55,16 @@ defmodule Bonfire.Ghost.EmbedHelper do
       :ok ->
         report_import_stage(opts, :looking_up_existing_post)
 
-        case url && Peered.get_by_uri(url) do
+        peered = Bonfire.Common.Extend.maybe_module(Peered)
+
+        # without the lookup an article seen before can't be found, and importing it again would make a second post
+        case if(peered, do: url && peered.get_by_uri(url), else: :no_lookup) do
+          :no_lookup ->
+            error(
+              url,
+              "Cannot import a Ghost article without the ActivityPub extension, which finds the post it was imported as"
+            )
+
           {:ok, %{id: existing_id}} ->
             info(existing_id, "found an existing post for article — updating")
             # un-hide in case it had been unpublished before
@@ -116,10 +123,12 @@ defmodule Bonfire.Ghost.EmbedHelper do
   # A real `post.deleted` payload carries no `url` (Ghost builds `previous` from changed DB
   # attributes; `url` is computed), so fall back to `canonical_url`, then to the slug.
   defp find_imported_post(article_or_url) do
+    peered = Bonfire.Common.Extend.maybe_module(Peered)
+
     article_or_url
     |> candidate_urls()
     |> Enum.find_value(fn url ->
-      case Peered.get_by_uri(url) do
+      case peered && peered.get_by_uri(url) do
         {:ok, post} -> {:ok, post}
         _ -> nil
       end
