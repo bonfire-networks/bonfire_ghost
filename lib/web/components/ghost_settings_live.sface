@@ -442,7 +442,7 @@ GHOST_ADMIN_API_KEY=id:secret   # optional, enables members &amp; gated login</p
                     "Optional. Shown above the login form, to explain who can sign in (e.g. what kind of account is needed)."
                   )}
                   placeholder={l("To join %{instance}, you need a Club or Comrade account.",
-                    instance: Bonfire.Application.name()
+                    instance: if(app = maybe_module(Bonfire.Application), do: app.name())
                   )}
                 />
               </form>
