@@ -28,7 +28,7 @@ defmodule Bonfire.Ghost.Web.GhostPostsLive do
         page: "Ghost Blog",
         page_title: "Ghost Blog",
         back: true,
-        nav_items: Bonfire.Common.ExtensionModule.default_nav(),
+        nav_items: Bonfire.UI.Common.NavModule.default_nav(),
         without_secondary_widgets: true,
         loading: true,
         posts: [],

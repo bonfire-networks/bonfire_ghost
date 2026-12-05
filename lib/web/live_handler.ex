@@ -183,7 +183,7 @@ defmodule Bonfire.Ghost.LiveHandler do
   defp do_sync_tiers(socket) do
     opts = [
       current_user: current_user(socket),
-      current_account: current_account(socket)
+      current_account: current_account_or_id(socket)
     ]
 
     case Sync.Tiers.sync_all(opts) do
