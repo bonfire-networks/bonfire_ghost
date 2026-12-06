@@ -15,7 +15,6 @@ defmodule Bonfire.Ghost.DataCase do
   """
 
   use ExUnit.CaseTemplate
-  import Bonfire.Ghost
 
   using do
     quote do

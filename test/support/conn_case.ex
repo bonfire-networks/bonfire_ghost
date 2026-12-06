@@ -36,8 +36,6 @@ defmodule Bonfire.Ghost.ConnCase do
   end
 
   setup tags do
-    import Bonfire.Ghost
-
     Bonfire.Common.Test.Interactive.setup_test_repo(tags)
 
     {:ok, []}
