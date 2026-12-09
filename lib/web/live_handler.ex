@@ -239,10 +239,10 @@ defmodule Bonfire.Ghost.LiveHandler do
 
   # These sync actions enqueue instance-wide work (imports, boundary rewrites, member
   # provisioning), so gate them on the same permission the settings write path enforces
-  # (`can?(current_account, :configure, :instance)` in Bonfire.Common.Settings) — the
+  # (`Bonfire.Common.Settings.can_configure_instance?/1`) — the
   # `Bonfire.Ghost:*` events are otherwise routable from any connected LiveView.
   defp can_configure_instance?(socket) do
-    Bonfire.Boundaries.can?(current_user(socket), :configure, :instance)
+    Bonfire.Common.Settings.can_configure_instance?(socket)
   end
 
   defp unauthorized_message,

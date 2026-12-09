@@ -214,9 +214,9 @@ defmodule Bonfire.Ghost.Web.GhostSettingsLive do
   def sync_stage_label(:routing_to_destination), do: l("routing the article to its destination")
   def sync_stage_label(_), do: l("an unknown import stage")
 
-  # Gate on the same permission the settings write path enforces (`can?(:configure, :instance)`).
+  # Gate on the same permission the settings write path enforces (`Bonfire.Common.Settings.can_configure_instance?/1`).
   defp authorized?(socket) do
-    Bonfire.Boundaries.can?(current_user(socket), :configure, :instance) == true
+    Bonfire.Common.Settings.can_configure_instance?(socket)
   end
 
   # `show_topic_matching_toggle?/0` runs a DB query (destination_group?/1), so only re-run
